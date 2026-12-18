@@ -1,0 +1,18 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2711";
+
+	fragment@0 {
+		target-path = "/";
+		__overlay__ {
+			msplat {
+				compatible = "manoj,msplat";
+				label = "msplat0";
+				manoj,buffer-size = <128>;
+				status = "okay";
+			};
+		};
+	};
+};
