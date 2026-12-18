@@ -47,8 +47,17 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 - 2026-12-18: Ubuntu installed (dual-boot), toolchain set up, RPi kernel 6.18.68-v8+ built,
   hello / mschar (+ioctl) / msplat built and committed.
 
+## Roadmap
+| # | Project | New topics | Hardware | Status |
+|---|---|---|---|---|
+| 1 | GPIO LED + button | platform driver, gpiod, IRQ, debounce, wait queue | LED, button | LED done (msplat); button next |
+| 2 | AT24C256 EEPROM | I2C client, char dev, llseek, page write, ACK polling, mutex, ioctl, sysfs | ordered | – |
+| 3 | ADS1115 ADC | threaded IRQ (ALERT/RDY), kfifo, blocking read, poll, regmap; compare with ADS7138 on AURIX and mainline ti-ads1015 (IIO) | ADS1115 (ALERT/RDY broken out), 0x48 | – |
+| 4 | SPI: W25Q32 flash or MCP3008 | spi_driver, spi_message, full duplex, DMA-safe buffers | module | – |
+| 5 | UART: NEO-6M GPS | serdev, kernel byte stream, NMEA parsing | GPS module | – |
+| 6 | mmap + buffer sharing | remap_pfn_range, dma_alloc_coherent, zero copy | none | – |
+| 7 | Port one driver to its subsystem | IIO (ADC) or nvmem (EEPROM) | none | – |
+| 8 | Upstream a small patch | checkpatch, git send-email, review | none | – |
+
 ## Next
-1. msplat + GPIO LED (`led-gpios = <&gpio 17 0>`, devm_gpiod_get, sysfs attribute)
-2. I2C client driver for ADS1115 (read trimmer pot)
-3. GPIO button IRQ + wait queue (blocking read)
-4. When the Pi arrives: flash SD, UART console, deploy kernel + modules, test all drivers
+- Project 1: add button to msplat (button-gpios, gpiod_to_irq, IRQ handler, debounce, wait queue, blocking read)
