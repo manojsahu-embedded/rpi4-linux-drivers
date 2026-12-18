@@ -38,7 +38,7 @@ Check: `modinfo <name>.ko` – vermagic must match the kernel above.
 |---|---|---|---|
 | `~/rpi/hello_mod` | Prints on load/unload | module_init/exit, pr_info | Built, not tested on HW |
 | `~/rpi/mschar` | `/dev/mschar`, 256-byte buffer; write stores, read returns; ioctl CLEAR / GET_LEN; `test_mschar` user app | alloc_chrdev_region, cdev, class_create, device_create, copy_to/from_user, mutex, unlocked_ioctl, _IO/_IOR | Built, not tested on HW |
-| `~/rpi/msplat` | Platform driver bound via DT overlay (`compatible = "manoj,msplat"`); reads `label` and `manoj,buffer-size`; creates `/dev/msplat0` | platform_driver, of_match_table, MODULE_DEVICE_TABLE, devm_kzalloc, device_property_read_*, dev_err_probe, miscdevice, simple_read_from_buffer | Built, not tested on HW |
+| `~/rpi/msplat` | Platform driver bound via DT overlay (`compatible = "manoj,msplat"`); reads `label`, `manoj,buffer-size`, `led-gpios`; `/dev/msplat0` buffer, writing `1`/`0` switches LED on GPIO17; sysfs `/sys/bus/platform/devices/msplat/led` | platform_driver, of_match_table, MODULE_DEVICE_TABLE, devm_kzalloc, device_property_read_*, dev_err_probe, miscdevice, devm_gpiod_get, gpiod_set_value_cansleep, DEVICE_ATTR_RW, dev_groups, sysfs_emit | Built, not tested on HW |
 
 Overlay build: `dtc -@ -I dts -O dtb -o msplat.dtbo msplat-overlay.dts`
 Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/boot/firmware/config.txt`, reboot.
@@ -58,6 +58,10 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 | 6 | mmap + buffer sharing | remap_pfn_range, dma_alloc_coherent, zero copy | none | – |
 | 7 | Port one driver to its subsystem | IIO (ADC) or nvmem (EEPROM) | none | – |
 | 8 | Upstream a small patch | checkpatch, git send-email, review | none | – |
+- 2026-12-18: msplat: GPIO LED added (overlay `led-gpios = <&gpio 17 0>`).
+  Wiring: GPIO17 (pin 11) -> 330 ohm -> LED long leg; LED short leg -> GND (pin 9).
 
 ## Next
-- Project 1: add button to msplat (button-gpios, gpiod_to_irq, IRQ handler, debounce, wait queue, blocking read)
+1. I2C client driver for ADS1115 (read trimmer pot)
+2. GPIO button IRQ + wait queue (blocking read)
+3. When the Pi arrives: flash SD, UART console, deploy kernel + modules, test all drivers
