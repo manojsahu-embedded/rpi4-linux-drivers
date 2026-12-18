@@ -11,6 +11,7 @@
 				compatible = "manoj,msplat";
 				label = "msplat0";
 				manoj,buffer-size = <128>;
+				led-gpios = <&gpio 17 0>;	/* GPIO17, active high */
 				status = "okay";
 			};
 		};
