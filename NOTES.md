@@ -47,6 +47,31 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 - 2026-12-18: Ubuntu installed (dual-boot), toolchain set up, RPi kernel 6.18.68-v8+ built,
   hello / mschar (+ioctl) / msplat built and committed.
 
+## Troubleshooting & lessons
+
+### 2026-12-21 · Pi 4 "not booting": not visible on the network after flashing
+- **Symptom:** power on, red LED on, green LED blinking; `nmap -sn 192.168.1.0/24` shows only the router and laptop; `ssh` impossible.
+- **Wrong guesses:** image written to the pen drive instead of the SD card; damaged FAT boot partition; LED error code. All ruled out by checking the card.
+- **Checks that narrowed it down:**
+  - `lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS`: card = `sda` (59.5G) with `bootfs` + `rootfs`.
+  - `ls bootfs`: `start4.elf`, `fixup4.dat`, `kernel8.img`, `config.txt`, `cmdline.txt` all present, so the boot files were fine.
+  - `grep -v '^#' bootfs/network-config` and `bootfs/user-data`: **empty**, only the commented template.
+- **Root cause:** current Pi OS applies hostname, user, Wi-Fi and SSH through **cloud-init** (`user-data`, `network-config` on the FAT boot partition). Raspberry Pi Imager **1.8.5 (apt)** and **1.9.6 (snap)** did not write these files. The Pi booted with no Wi-Fi, no user and SSH off, so it was invisible.
+- **Fix:** wrote `user-data` (hostname `rpi4`, user `manoj` with `openssl passwd -6` hash, `ssh_pwauth`, `runcmd: systemctl enable --now ssh`) and `network-config` (netplan v2: `wlan0` -> `<home-wifi>`, `eth0` DHCP backup) by hand, plus `touch bootfs/ssh`. Pi joined Wi-Fi at <pi-ip> and SSH worked.
+- **Lesson:** "no network" does not mean "no boot". Without a console you cannot tell them apart. Always have a serial console (UART) on a new board, and verify config files on the card before booting.
+
+### Quick log (small issues)
+| Date | Symptom | Cause | Fix / lesson |
+|---|---|---|---|
+| 2026-12-18 | `cat Makefile`: no such file | `printf ... > Makefile` was pasted but never executed | Check with `ls` / `cat -A Makefile` (recipe lines must start with `^I` = Tab) |
+| 2026-12-18 | git author saved as "Manoj" only | `git config user.name Manoj Sahu` without quotes | Quote values with spaces; fix the commit with `git commit --amend --reset-author --no-edit` |
+| 2026-12-18 | External monitor blank on Ubuntu | Display not enabled after first boot | `Super+P` (mirror/join) or Settings -> Displays |
+| 2026-12-21 | `rpi-imager`: `/usr/bin/rpi-imager: No such file` after snap install | bash cached the old (removed) apt path | `hash -r` or open a new terminal (snap lives in `/snap/bin`) |
+| 2026-12-21 | `/media/manoj/bootfs` not found | Imager ejects the card; newer Ubuntu mounts under `/run/media/$USER` | Re-insert the card; find the mount point with `lsblk -o NAME,LABEL,MOUNTPOINTS` |
+| 2026-12-21 | `lsblk` shows `sda 0B` | Card ejected in software, reader still attached | Physically remove and re-insert the card |
+| 2026-12-21 | `ssh manoj@192.168.1.1`: connection refused | .1 is the router, not the Pi | Find the Pi with `nmap -sn`, `ping rpi4.local` |
+| 2026-12-21 | `scp`: no such file / `manoj@rpi4:~: command not found` / `./hello` not found | Ran in the wrong terminal; pasted the prompt text | Check the prompt first (`sahu` = laptop, `rpi4` = Pi); `scp` runs where the file is; never copy `user@host:~ $` |
+
 ## Roadmap
 | # | Project | New topics | Hardware | Status |
 |---|---|---|---|---|
