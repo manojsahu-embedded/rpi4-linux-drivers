@@ -10,7 +10,7 @@
 ## Target
 - Raspberry Pi 4 (4 GB): on order
 - Plan: Raspberry Pi OS Lite (64-bit), serial console via 3.3 V USB-UART
-  (GND pin 6, Pi TX GPIO14 pin 8, Pi RX GPIO15 pin 10), `picocom -b 115200 /dev/ttyUSB0`
+  (GND pin 6, Pi TX GPIO14 pin 8, Pi RX GPIO15 pin 10), adapter = CDC-ACM -> `picocom -b 115200 /dev/ttyACM0`, Pi console on ttyS0
 
 ## Kernel
 - Source: https://github.com/raspberrypi/linux (shallow clone, default branch) in `~/rpi/linux`
@@ -46,6 +46,8 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 ## Log
 - 2026-12-18: Ubuntu installed (dual-boot), toolchain set up, RPi kernel 6.18.68-v8+ built,
   hello / mschar (+ioctl) / msplat built and committed.
+
+- 2026-12-23: USB-UART received (shows as /dev/ttyACM0, cdc_acm). Serial console working: Debian 13, login on ttyS0.
 
 ## Troubleshooting & lessons
 
