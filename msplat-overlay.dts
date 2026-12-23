@@ -10,8 +10,9 @@
 			msplat {
 				compatible = "manoj,msplat";
 				label = "msplat0";
-				manoj,buffer-size = <128>;
 				led-gpios = <&gpio 17 0>;	/* GPIO17, active high */
+				button-gpios = <&gpio 27 17>;	/* GPIO27, 17 = ACTIVE_LOW(1) | PULL_UP(16) */
+				debounce-interval = <20>;	/* ms */
 				status = "okay";
 			};
 		};

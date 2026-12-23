@@ -9,17 +9,33 @@
 #include <linux/mutex.h>
 #include <linux/gpio/consumer.h>
 #include <linux/kstrtox.h>
+#include <linux/interrupt.h>
+#include <linux/workqueue.h>
+#include <linux/wait.h>
+#include <linux/jiffies.h>
 
 struct msplat_priv {
 	struct miscdevice misc;
 	struct device *dev;
 	const char *label;
-	char *buf;
-	u32 buf_size;
-	size_t data_len;
+
 	struct gpio_desc *led;
 	bool led_on;
-	struct mutex lock;
+	struct mutex lock;		/* protects LED state */
+
+	struct gpio_desc *button;
+	int irq;
+	u32 debounce_ms;
+	int btn_state;			/* last stable state, 1 = pressed */
+	unsigned long press_count;
+	wait_queue_head_t wq;
+	struct delayed_work btn_work;
+};
+
+/* per-open state: each reader tracks which press it has already seen */
+struct msplat_file {
+	struct msplat_priv *p;
+	unsigned long seen;
 };
 
 /* caller holds p->lock */
@@ -29,55 +45,120 @@ static void msplat_set_led(struct msplat_priv *p, bool on)
 	p->led_on = on;
 }
 
+/* ---------- button: IRQ + debounce work ---------- */
+
+static irqreturn_t msplat_btn_irq(int irq, void *data)
+{
+	struct msplat_priv *p = data;
+
+	/* every edge restarts the timer; work runs once the line is stable */
+	mod_delayed_work(system_wq, &p->btn_work,
+			 msecs_to_jiffies(p->debounce_ms));
+	return IRQ_HANDLED;
+}
+
+static void msplat_btn_work(struct work_struct *work)
+{
+	struct msplat_priv *p = container_of(to_delayed_work(work),
+					     struct msplat_priv, btn_work);
+	int pressed = gpiod_get_value_cansleep(p->button);
+
+	if (pressed < 0)
+		return;
+
+	if (pressed && !p->btn_state) {
+		WRITE_ONCE(p->press_count, p->press_count + 1);
+		wake_up_interruptible(&p->wq);
+		dev_dbg(p->dev, "press %lu\n", p->press_count);
+	}
+	p->btn_state = pressed;
+}
+
+static void msplat_cancel_work(void *data)
+{
+	struct msplat_priv *p = data;
+
+	cancel_delayed_work_sync(&p->btn_work);
+}
+
 /* ---------- /dev/msplat0 ---------- */
+
+static int msplat_open(struct inode *inode, struct file *f)
+{
+	struct msplat_priv *p = container_of(f->private_data,
+					     struct msplat_priv, misc);
+	struct msplat_file *fp;
+
+	fp = kzalloc(sizeof(*fp), GFP_KERNEL);
+	if (!fp)
+		return -ENOMEM;
+	fp->p = p;
+	fp->seen = READ_ONCE(p->press_count);
+	f->private_data = fp;
+	return stream_open(inode, f);
+}
+
+static int msplat_release(struct inode *inode, struct file *f)
+{
+	kfree(f->private_data);
+	return 0;
+}
 
 static ssize_t msplat_read(struct file *f, char __user *ubuf,
 			   size_t count, loff_t *ppos)
 {
-	struct msplat_priv *p = container_of(f->private_data,
-					     struct msplat_priv, misc);
-	ssize_t ret;
+	struct msplat_file *fp = f->private_data;
+	struct msplat_priv *p = fp->p;
+	unsigned long cnt;
+	char line[32];
+	int len, ret;
 
-	mutex_lock(&p->lock);
-	ret = simple_read_from_buffer(ubuf, count, ppos, p->buf, p->data_len);
-	mutex_unlock(&p->lock);
-	return ret;
+	if (f->f_flags & O_NONBLOCK) {
+		if (READ_ONCE(p->press_count) == fp->seen)
+			return -EAGAIN;
+	} else {
+		ret = wait_event_interruptible(p->wq,
+				READ_ONCE(p->press_count) != fp->seen);
+		if (ret)
+			return ret;		/* -ERESTARTSYS on Ctrl+C */
+	}
+
+	cnt = READ_ONCE(p->press_count);
+	fp->seen = cnt;
+	len = scnprintf(line, sizeof(line), "press %lu\n", cnt);
+	if (count < len)
+		return -EINVAL;
+	if (copy_to_user(ubuf, line, len))
+		return -EFAULT;
+	return len;
 }
 
 static ssize_t msplat_write(struct file *f, const char __user *ubuf,
 			    size_t count, loff_t *ppos)
 {
-	struct msplat_priv *p = container_of(f->private_data,
-					     struct msplat_priv, misc);
-	ssize_t ret;
+	struct msplat_file *fp = f->private_data;
+	bool on;
+	int ret;
 
-	if (count > p->buf_size)
-		count = p->buf_size;
+	ret = kstrtobool_from_user(ubuf, count, &on);
+	if (ret)
+		return ret;
 
-	mutex_lock(&p->lock);
-	if (copy_from_user(p->buf, ubuf, count)) {
-		ret = -EFAULT;
-		goto out;
-	}
-	p->data_len = count;
-
-	/* "1..." switches the LED on, "0..." switches it off */
-	if (count && (p->buf[0] == '1' || p->buf[0] == '0'))
-		msplat_set_led(p, p->buf[0] == '1');
-
-	ret = count;
-out:
-	mutex_unlock(&p->lock);
-	return ret;
+	mutex_lock(&fp->p->lock);
+	msplat_set_led(fp->p, on);
+	mutex_unlock(&fp->p->lock);
+	return count;
 }
 
 static const struct file_operations msplat_fops = {
-	.owner = THIS_MODULE,
-	.read  = msplat_read,
-	.write = msplat_write,
+	.owner   = THIS_MODULE,
+	.open    = msplat_open,
+	.release = msplat_release,
+	.read    = msplat_read,
+	.write   = msplat_write,
 };
 
-/* ---------- sysfs: /sys/bus/platform/devices/msplat/led ---------- */
+/* ---------- sysfs ---------- */
 
 static ssize_t led_show(struct device *dev,
 			struct device_attribute *attr, char *buf)
@@ -105,8 +186,18 @@ static ssize_t led_store(struct device *dev, struct device_attribute *attr,
 }
 static DEVICE_ATTR_RW(led);
 
+static ssize_t press_count_show(struct device *dev,
+				struct device_attribute *attr, char *buf)
+{
+	struct msplat_priv *p = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%lu\n", READ_ONCE(p->press_count));
+}
+static DEVICE_ATTR_RO(press_count);
+
 static struct attribute *msplat_attrs[] = {
 	&dev_attr_led.attr,
+	&dev_attr_press_count.attr,
 	NULL
 };
 ATTRIBUTE_GROUPS(msplat);
@@ -124,25 +215,44 @@ static int msplat_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	p->dev = dev;
 	mutex_init(&p->lock);
+	init_waitqueue_head(&p->wq);
+	INIT_DELAYED_WORK(&p->btn_work, msplat_btn_work);
 	platform_set_drvdata(pdev, p);
 
 	if (device_property_read_string(dev, "label", &p->label))
 		p->label = dev_name(dev);
-	if (device_property_read_u32(dev, "manoj,buffer-size", &p->buf_size))
-		p->buf_size = 64;
-	if (!p->buf_size || p->buf_size > PAGE_SIZE)
-		return dev_err_probe(dev, -EINVAL,
-				     "invalid buffer size %u\n", p->buf_size);
+	if (device_property_read_u32(dev, "debounce-interval", &p->debounce_ms))
+		p->debounce_ms = 20;
 
-	p->buf = devm_kzalloc(dev, p->buf_size, GFP_KERNEL);
-	if (!p->buf)
-		return -ENOMEM;
-
-	/* looks up "led-gpios" in DT, requests it, sets it as output, low */
 	p->led = devm_gpiod_get(dev, "led", GPIOD_OUT_LOW);
 	if (IS_ERR(p->led))
 		return dev_err_probe(dev, PTR_ERR(p->led),
 				     "failed to get led gpio\n");
+
+	p->button = devm_gpiod_get(dev, "button", GPIOD_IN);
+	if (IS_ERR(p->button))
+		return dev_err_probe(dev, PTR_ERR(p->button),
+				     "failed to get button gpio\n");
+
+	p->btn_state = gpiod_get_value_cansleep(p->button);
+	if (p->btn_state < 0)
+		return dev_err_probe(dev, p->btn_state,
+				     "failed to read button\n");
+
+	/* devm runs in reverse: IRQ freed first, then work cancelled */
+	ret = devm_add_action_or_reset(dev, msplat_cancel_work, p);
+	if (ret)
+		return ret;
+
+	p->irq = gpiod_to_irq(p->button);
+	if (p->irq < 0)
+		return dev_err_probe(dev, p->irq, "button has no IRQ\n");
+
+	ret = devm_request_irq(dev, p->irq, msplat_btn_irq,
+			       IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING,
+			       dev_name(dev), p);
+	if (ret)
+		return dev_err_probe(dev, ret, "request_irq failed\n");
 
 	p->misc.minor  = MISC_DYNAMIC_MINOR;
 	p->misc.name   = p->label;
@@ -153,8 +263,8 @@ static int msplat_probe(struct platform_device *pdev)
 	if (ret)
 		return dev_err_probe(dev, ret, "misc_register failed\n");
 
-	dev_info(dev, "probed: /dev/%s, buffer %u bytes, LED gpio ready\n",
-		 p->label, p->buf_size);
+	dev_info(dev, "probed: /dev/%s, LED + button (irq %d, debounce %u ms)\n",
+		 p->label, p->irq, p->debounce_ms);
 	return 0;
 }
 
@@ -188,4 +298,4 @@ module_platform_driver(msplat_driver);
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("Manoj Sahu");
-MODULE_DESCRIPTION("DT-bound platform driver with misc device and GPIO LED");
+MODULE_DESCRIPTION("DT-bound platform driver: GPIO LED + debounced button IRQ");
