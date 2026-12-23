@@ -36,8 +36,8 @@ Check: `modinfo <name>.ko` – vermagic must match the kernel above.
 ## Drivers
 | Repo | What it does | Key APIs | Status |
 |---|---|---|---|
-| `~/rpi/hello_mod` | Prints on load/unload | module_init/exit, pr_info | Built, not tested on HW |
-| `~/rpi/mschar` | `/dev/mschar`, 256-byte buffer; write stores, read returns; ioctl CLEAR / GET_LEN; `test_mschar` user app | alloc_chrdev_region, cdev, class_create, device_create, copy_to/from_user, mutex, unlocked_ioctl, _IO/_IOR | Built, not tested on HW |
+| `~/rpi/hello_mod` | Prints on load/unload | module_init/exit, pr_info | Tested on Pi 4 (6.18.68-v8+), 2026-12-23 |
+| `~/rpi/mschar` | `/dev/mschar`, 256-byte buffer; write stores, read returns; ioctl CLEAR / GET_LEN; `test_mschar` user app | alloc_chrdev_region, cdev, class_create, device_create, copy_to/from_user, mutex, unlocked_ioctl, _IO/_IOR | Tested on Pi 4: test_mschar OK, major 236, 2026-12-23 |
 | `~/rpi/msplat` | Platform driver bound via DT overlay (`compatible = "manoj,msplat"`); reads `label`, `manoj,buffer-size`, `led-gpios`; `/dev/msplat0` buffer, writing `1`/`0` switches LED on GPIO17; sysfs `/sys/bus/platform/devices/msplat/led` | platform_driver, of_match_table, MODULE_DEVICE_TABLE, devm_kzalloc, device_property_read_*, dev_err_probe, miscdevice, devm_gpiod_get, gpiod_set_value_cansleep, DEVICE_ATTR_RW, dev_groups, sysfs_emit | Built, not tested on HW |
 
 Overlay build: `dtc -@ -I dts -O dtb -o msplat.dtbo msplat-overlay.dts`
@@ -48,6 +48,8 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
   hello / mschar (+ioctl) / msplat built and committed.
 
 - 2026-12-23: USB-UART received (shows as /dev/ttyACM0, cdc_acm). Serial console working: Debian 13, login on ttyS0.
+
+- 2026-12-23: Phase B done. Own kernel 6.18.68-v8+ boots (kernel=kernel-msahu.img in config.txt, stock kernel kept as fallback; modules extracted into /lib/modules). hello + mschar loaded, test_mschar passed.
 
 ## Troubleshooting & lessons
 
@@ -73,6 +75,7 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 | 2026-12-21 | `lsblk` shows `sda 0B` | Card ejected in software, reader still attached | Physically remove and re-insert the card |
 | 2026-12-21 | `ssh manoj@192.168.1.1`: connection refused | .1 is the router, not the Pi | Find the Pi with `nmap -sn`, `ping rpi4.local` |
 | 2026-12-21 | `scp`: no such file / `manoj@rpi4:~: command not found` / `./hello` not found | Ran in the wrong terminal; pasted the prompt text | Check the prompt first (`sahu` = laptop, `rpi4` = Pi); `scp` runs where the file is; never copy `user@host:~ $` |
+| 2026-12-23 | `insmod mschar`: No such file or directory | insmod needs a file path, not a module name | `sudo insmod ./mschar.ko`; `modprobe` takes names from /lib/modules |
 
 ## Roadmap
 | # | Project | New topics | Hardware | Status |
