@@ -38,7 +38,7 @@ Check: `modinfo <name>.ko` – vermagic must match the kernel above.
 |---|---|---|---|
 | `~/rpi/hello_mod` | Prints on load/unload | module_init/exit, pr_info | Tested on Pi 4 (6.18.68-v8+), 2026-12-23 |
 | `~/rpi/mschar` | `/dev/mschar`, 256-byte buffer; write stores, read returns; ioctl CLEAR / GET_LEN; `test_mschar` user app | alloc_chrdev_region, cdev, class_create, device_create, copy_to/from_user, mutex, unlocked_ioctl, _IO/_IOR | Tested on Pi 4: test_mschar OK, major 236, 2026-12-23 |
-| `~/rpi/msplat` | Platform driver bound via DT overlay (`compatible = "manoj,msplat"`); reads `label`, `manoj,buffer-size`, `led-gpios`; `/dev/msplat0` buffer, writing `1`/`0` switches LED on GPIO17; sysfs `/sys/bus/platform/devices/msplat/led` | platform_driver, of_match_table, MODULE_DEVICE_TABLE, devm_kzalloc, device_property_read_*, dev_err_probe, miscdevice, devm_gpiod_get, gpiod_set_value_cansleep, DEVICE_ATTR_RW, dev_groups, sysfs_emit | Built, not tested on HW |
+| `~/rpi/msplat` | Platform driver bound via DT overlay (`compatible = "manoj,msplat"`); reads `label`, `manoj,buffer-size`, `led-gpios`; `/dev/msplat0` buffer, writing `1`/`0` switches LED on GPIO17; sysfs `/sys/bus/platform/devices/msplat/led` | platform_driver, of_match_table, MODULE_DEVICE_TABLE, devm_kzalloc, device_property_read_*, dev_err_probe, miscdevice, devm_gpiod_get, gpiod_set_value_cansleep, DEVICE_ATTR_RW, dev_groups, sysfs_emit | Tested on Pi 4 2026-12-23: probe via DT, LED sysfs OK, button irq 59, 713 IRQs -> 19 presses (debounce) |
 
 Overlay build: `dtc -@ -I dts -O dtb -o msplat.dtbo msplat-overlay.dts`
 Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/boot/firmware/config.txt`, reboot.
@@ -50,6 +50,8 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 - 2026-12-23: USB-UART received (shows as /dev/ttyACM0, cdc_acm). Serial console working: Debian 13, login on ttyS0.
 
 - 2026-12-23: Phase B done. Own kernel 6.18.68-v8+ boots (kernel=kernel-msahu.img in config.txt, stock kernel kept as fallback; modules extracted into /lib/modules). hello + mschar loaded, test_mschar passed.
+
+- 2026-12-23: Project 1 verified on Pi 4: msplat overlay + driver, LED via /dev and sysfs, button (jumper on pin 13 -> pin 14) with debounced IRQ and blocking read.
 
 ## Troubleshooting & lessons
 
@@ -76,6 +78,7 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 | 2026-12-21 | `ssh manoj@192.168.1.1`: connection refused | .1 is the router, not the Pi | Find the Pi with `nmap -sn`, `ping rpi4.local` |
 | 2026-12-21 | `scp`: no such file / `manoj@rpi4:~: command not found` / `./hello` not found | Ran in the wrong terminal; pasted the prompt text | Check the prompt first (`sahu` = laptop, `rpi4` = Pi); `scp` runs where the file is; never copy `user@host:~ $` |
 | 2026-12-23 | `insmod mschar`: No such file or directory | insmod needs a file path, not a module name | `sudo insmod ./mschar.ko`; `modprobe` takes names from /lib/modules |
+| 2026-12-23 | DT node had no button-gpios; dmesg "LED gpio ready" | Button version of msplat was never built/committed on the laptop | Check `git log --oneline` and `ls /proc/device-tree/<node>/` before testing on HW |
 
 ## Roadmap
 | # | Project | New topics | Hardware | Status |
