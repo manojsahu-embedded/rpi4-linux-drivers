@@ -64,6 +64,8 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 
 - 2026-12-24: ADS1115 module wired (VDD pin1, GND pin9, SCL pin5, SDA pin3, ALERT pin15/GPIO22); i2cdetect 0x48; manual single-shot via i2cset/i2cget: A0 at pin17 = 0x6710 = 3.298 V; floating inputs ~0.55-0.6 V.
 
+- 2026-12-24: Project 3 msadc tested: ADS1015 detected via match data; 128/1576/3277 samples in 1 s at 128/1600/3300 SPS, 0 overruns; poll() test 3281 samples, avg 3297 mV.
+
 ## Troubleshooting & lessons
 
 ### 2026-12-21 · Pi 4 "not booting": not visible on the network after flashing
@@ -93,13 +95,14 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 | 2026-12-24 | `/dev/i2c-1` missing after dtparam=i2c_arm=on | `i2c-dev` module not loaded (raspi-config normally does it) | `modprobe i2c-dev` + `/etc/modules-load.d/i2c-dev.conf`; only needed for i2c-tools, not kernel drivers |
 | 2026-12-24 | `cp: cannot stat mseeprom.dtbo` on Pi | build + scp on laptop not done first | Order: build on laptop -> scp -> install on Pi -> reboot |
 | 2026-12-24 | ADS1115 A0 read 0 V with wire "on pin 17" | Jumper one pin off (0 V neighbour); floating inputs read ~0.55 V, a solid 0 V means connected to something at 0 V | Read all channels to locate the wire; drive a suspect GPIO high with `pinctrl` to test; recount pins from pin 15 on the inner row |
+| 2026-12-24 | msadc: 1577 IRQs/s at "128 SPS", 128/s at "8 SPS" | Board carries an ADS1015 (12-bit, different DR table), not ADS1115. Proof: ftrace showed even 7.79 ms spacing; raw values always multiple of 16 | Per-chip `.data` in of_device_id / i2c_device_id + `i2c_get_match_data()`; measure (ftrace) before fixing: first guess (ringing) was wrong |
 
 ## Roadmap
 | # | Project | New topics | Hardware | Status |
 |---|---|---|---|---|
 | 1 | GPIO LED + button | platform driver, gpiod, IRQ, debounce, wait queue | LED, button | LED done (msplat); button next |
 | 2 | AT24C256 EEPROM | I2C client, char dev, llseek, page write, ACK polling, mutex, ioctl, sysfs | ordered | Done, tested on Pi 4 |
-| 3 | ADS1115 ADC | threaded IRQ (ALERT/RDY), kfifo, blocking read, poll, regmap; compare with ADS7138 on AURIX and mainline ti-ads1015 (IIO) | ADS1115 (ALERT/RDY broken out), 0x48 | – |
+| 3 | ADS1115 ADC | threaded IRQ (ALERT/RDY), kfifo, blocking read, poll, regmap; compare with ADS7138 on AURIX and mainline ti-ads1015 (IIO) | ADS1115 (ALERT/RDY broken out), 0x48 | Done (ADS1015 on board), tested on Pi 4 |
 | 4 | SPI: W25Q32 flash or MCP3008 | spi_driver, spi_message, full duplex, DMA-safe buffers | module | – |
 | 5 | UART: NEO-6M GPS | serdev, kernel byte stream, NMEA parsing | GPS module | – |
 | 6 | mmap + buffer sharing | remap_pfn_range, dma_alloc_coherent, zero copy | none | – |

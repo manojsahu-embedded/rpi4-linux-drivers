@@ -9,12 +9,15 @@ Every driver is an out-of-tree module, built on an Ubuntu host and tested on rea
 | [`mschar`](mschar) | character device: `alloc_chrdev_region`, `cdev`, `class_create`/`device_create`, read/write, mutex, ioctl (`_IO`/`_IOR`) + user-space test | tested on Pi 4 |
 | [`msplat`](msplat) | platform driver bound through a **device-tree overlay**; gpiod LED; button **IRQ with delayed-work debounce**; **wait-queue blocking read**, `O_NONBLOCK`; sysfs | tested on Pi 4 |
 | [`mseeprom`](mseeprom) | **I²C client driver** for AT24C256: 2-message read (repeated START), **page-split writes**, **ACK polling**, `llseek`, ioctl (info / erase), sysfs + user-space test | tested on Pi 4 |
+| [`msadc`](msadc) | **ADS1015/ADS1115 ADC**: ALERT/RDY → GPIO22 **threaded IRQ**, **regmap**, **kfifo**, blocking `read()` + **`poll()`**, power-down when closed, **per-chip match data** (`i2c_get_match_data`), sysfs channel/rate | tested on Pi 4 |
 
 ## Measured results
 
 - **Debounce:** 713 raw GPIO interrupts → 19 counted presses (a jumper wire as a worst-case bouncing switch).
 - **EEPROM page split:** a 23-byte write across the 64-byte page boundary at offset 64 verified with `hexdump`; 4 ACK polls (~2–4 ms write cycle).
 - **EEPROM 32 KB erase:** **4974 ms at 100 kHz → 2364 ms at 400 kHz (2.1×)**. Per page 4.6 ms = 1.5 ms bus + ~3.1 ms write cycle, so the bottleneck moved from the bus to the chip.
+- **ADC:** 3277 samples/s at 3300 SPS with 0 kfifo overruns (IRQ → thread → I²C read → kfifo → `poll`), 3297 mV on a 3.3 V input.
+- **Debugging with ftrace:** IRQs spaced exactly 7.79 ms at a configured "8 SPS" + raw values always ending in hex 0 → the "ADS1115" board actually carries a 12-bit **ADS1015**; fixed with per-chip DT match data.
 
 ## Setup
 
