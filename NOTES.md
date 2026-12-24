@@ -39,7 +39,7 @@ Check: `modinfo <name>.ko` – vermagic must match the kernel above.
 | `~/rpi/hello_mod` | Prints on load/unload | module_init/exit, pr_info | Tested on Pi 4 (6.18.68-v8+), 2026-12-23 |
 | `~/rpi/mschar` | `/dev/mschar`, 256-byte buffer; write stores, read returns; ioctl CLEAR / GET_LEN; `test_mschar` user app | alloc_chrdev_region, cdev, class_create, device_create, copy_to/from_user, mutex, unlocked_ioctl, _IO/_IOR | Tested on Pi 4: test_mschar OK, major 236, 2026-12-23 |
 | `~/rpi/msplat` | Platform driver bound via DT overlay (`compatible = "manoj,msplat"`); reads `label`, `manoj,buffer-size`, `led-gpios`; `/dev/msplat0` buffer, writing `1`/`0` switches LED on GPIO17; sysfs `/sys/bus/platform/devices/msplat/led` | platform_driver, of_match_table, MODULE_DEVICE_TABLE, devm_kzalloc, device_property_read_*, dev_err_probe, miscdevice, devm_gpiod_get, gpiod_set_value_cansleep, DEVICE_ATTR_RW, dev_groups, sysfs_emit | Tested on Pi 4 2026-12-23: probe via DT, LED sysfs OK, button irq 59, 713 IRQs -> 19 presses (debounce) |
-| `~/rpi/mseeprom` | AT24C256 I2C EEPROM via DT overlay on i2c1 @0x50 (`compatible = "manoj,ms24c256"`, `size`, `pagesize`); `/dev/mseeprom` read/write/llseek, page-split writes, ACK polling; sysfs `size`, `pagesize`, `last_polls` | i2c_driver, i2c_transfer (2-msg read, repeated START), i2c_smbus_read_byte, fixed_size_llseek, memdup_user, mutex, dev_err_probe | Tested on Pi 4 2026-12-24: 0x50 probed, 23-byte write at 60 crossed page 64 intact (2 page writes, last_polls=4, ~9.8 ms) |
+| `~/rpi/mseeprom` | AT24C256 I2C EEPROM via DT overlay on i2c1 @0x50 (`compatible = "manoj,ms24c256"`, `size`, `pagesize`); `/dev/mseeprom` read/write/llseek, page-split writes, ACK polling; sysfs `size`, `pagesize`, `last_polls` | i2c_driver, i2c_transfer (2-msg read, repeated START), i2c_smbus_read_byte, fixed_size_llseek, memdup_user, mutex, dev_err_probe | ioctl GET_INFO / GET_POLLS / ERASE (FMODE_WRITE check, fatal_signal_pending, compat_ptr_ioctl) + test_mseeprom. Tested on Pi 4 2026-12-24: full erase 4974 ms @100 kHz (~9.7 ms/page = 5.9 ms bus + ~4 ms write cycle); 0x50 probed, 23-byte write at 60 crossed page 64 intact (2 page writes, last_polls=4, ~9.8 ms) |
 
 Overlay build: `dtc -@ -I dts -O dtb -o msplat.dtbo msplat-overlay.dts`
 Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/boot/firmware/config.txt`, reboot.
@@ -57,6 +57,8 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 - 2026-12-24: I2C enabled (dtparam=i2c_arm=on + i2c-dev in /etc/modules-load.d). i2c-1 = bcm2835 @7e804000, IRQ 43 (GICv2 149 Level); i2c-20/21 = HDMI DDC. mseeprom overlay creates 1-0050; probe correctly fails with no chip.
 
 - 2026-12-24: EEPROM module wired (VCC pin1, SDA pin3, SCL pin5, GND pin25); i2cdetect: 0x50 (array) + 0x58 (ID/serial area); mseeprom page-split write verified with hexdump.
+
+- 2026-12-24: mseeprom ioctl + test_mseeprom OK; erase 32 KB = 4974 ms at 100 kHz. Bus time dominates: 66 bytes x 9 bits / 100 kHz = 5.9 ms per page.
 
 ## Troubleshooting & lessons
 
