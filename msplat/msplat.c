@@ -14,6 +14,12 @@
 #include <linux/workqueue.h>
 #include <linux/wait.h>
 #include <linux/jiffies.h>
+#include <linux/sched.h>
+#include <linux/preempt.h>
+
+static bool trace_ctx;
+module_param(trace_ctx, bool, 0644);
+MODULE_PARM_DESC(trace_ctx, "log execution context of ISR, work and read");
 
 struct msplat_priv {
 	struct miscdevice misc;
@@ -55,6 +61,9 @@ static irqreturn_t msplat_btn_irq(int irq, void *data)
 	/* every edge restarts the timer; work runs once the line is stable */
 	mod_delayed_work(system_wq, &p->btn_work,
 			 msecs_to_jiffies(p->debounce_ms));
+	if (trace_ctx)
+		pr_info_ratelimited("msplat: ISR  hardirq=%d task=%d cpu=%d current=%s\n",
+			!!in_hardirq(), !!in_task(), raw_smp_processor_id(), current->comm);
 	return IRQ_HANDLED;
 }
 
@@ -63,6 +72,9 @@ static void msplat_btn_work(struct work_struct *work)
 	struct msplat_priv *p = container_of(to_delayed_work(work),
 					     struct msplat_priv, btn_work);
 	int pressed = gpiod_get_value_cansleep(p->button);
+	if (trace_ctx)
+		pr_info("msplat: WORK hardirq=%d task=%d cpu=%d current=%s\n",
+			!!in_hardirq(), !!in_task(), raw_smp_processor_id(), current->comm);
 
 	if (pressed < 0)
 		return;
@@ -126,6 +138,9 @@ static ssize_t msplat_read(struct file *f, char __user *ubuf,
 
 	cnt = READ_ONCE(p->press_count);
 	fp->seen = cnt;
+	if (trace_ctx)
+		pr_info("msplat: READ hardirq=%d task=%d cpu=%d current=%s pid=%d\n",
+			!!in_hardirq(), !!in_task(), raw_smp_processor_id(), current->comm, current->pid);
 	len = scnprintf(line, sizeof(line), "press %lu\n", cnt);
 	if (count < len)
 		return -EINVAL;

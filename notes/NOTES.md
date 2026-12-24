@@ -115,3 +115,10 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 1. I2C client driver for ADS1115 (read trimmer pot)
 2. GPIO button IRQ + wait queue (blocking read)
 3. When the Pi arrives: flash SD, UART console, deploy kernel + modules, test all drivers
+
+### Lesson 1 – interrupt contexts & tracing (msplat)
+- trace_ctx module param (0644, runtime): ISR = hardirq, current=swapper; work = kworker (CPU0/3); read = cat.
+- /proc/interrupts: 1 touch = 8–64 edges (bounce); IRQ 42 shared mmc0/mmc1; xhci = PCIe MSI.
+- ftrace events: ISR 2–5 µs (flags d.h); work 20 ms after LAST edge; wake-up via IPI to CPU2 (~21 µs).
+- function_graph: ISR = mod_delayed_work only; printk in ISR → 118 µs (!). Lone edge 6 µs vs bounce 15 µs (timer cancel).
+- trace-cmd record/report = same ftrace, saved to trace.dat (KernelShark).
