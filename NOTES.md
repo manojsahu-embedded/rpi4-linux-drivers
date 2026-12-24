@@ -60,6 +60,8 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 
 - 2026-12-24: mseeprom ioctl + test_mseeprom OK; erase 32 KB = 4974 ms at 100 kHz. Bus time dominates: 66 bytes x 9 bits / 100 kHz = 5.9 ms per page.
 
+- 2026-12-24: I2C1 at 400 kHz (dtparam=i2c_arm_baudrate=400000, verified via /sys/bus/i2c/devices/i2c-1/of_node/clock-frequency). Full erase 2364 ms vs 4974 ms at 100 kHz (2.1x): per page 4.62 ms = 1.49 ms bus + ~3.1 ms write cycle. Bottleneck moved from bus to EEPROM write cycle.
+
 ## Troubleshooting & lessons
 
 ### 2026-12-21 · Pi 4 "not booting": not visible on the network after flashing
