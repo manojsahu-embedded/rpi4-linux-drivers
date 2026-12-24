@@ -1,0 +1,23 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2711";
+
+	fragment@0 {
+		target = <&i2c1>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+
+			eeprom@50 {
+				compatible = "manoj,ms24c256";	/* own name: the kernel's at24 driver won't grab it */
+				reg = <0x50>;			/* A0-A2 = 0 */
+				size = <32768>;			/* AT24C256 = 256 Kbit = 32 KB */
+				pagesize = <64>;
+				label = "mseeprom";
+			};
+		};
+	};
+};
