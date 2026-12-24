@@ -62,6 +62,8 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 
 - 2026-12-24: I2C1 at 400 kHz (dtparam=i2c_arm_baudrate=400000, verified via /sys/bus/i2c/devices/i2c-1/of_node/clock-frequency). Full erase 2364 ms vs 4974 ms at 100 kHz (2.1x): per page 4.62 ms = 1.49 ms bus + ~3.1 ms write cycle. Bottleneck moved from bus to EEPROM write cycle.
 
+- 2026-12-24: ADS1115 module wired (VDD pin1, GND pin9, SCL pin5, SDA pin3, ALERT pin15/GPIO22); i2cdetect 0x48; manual single-shot via i2cset/i2cget: A0 at pin17 = 0x6710 = 3.298 V; floating inputs ~0.55-0.6 V.
+
 ## Troubleshooting & lessons
 
 ### 2026-12-21 · Pi 4 "not booting": not visible on the network after flashing
@@ -90,6 +92,7 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 | 2026-12-23 | DT node had no button-gpios; dmesg "LED gpio ready" | Button version of msplat was never built/committed on the laptop | Check `git log --oneline` and `ls /proc/device-tree/<node>/` before testing on HW |
 | 2026-12-24 | `/dev/i2c-1` missing after dtparam=i2c_arm=on | `i2c-dev` module not loaded (raspi-config normally does it) | `modprobe i2c-dev` + `/etc/modules-load.d/i2c-dev.conf`; only needed for i2c-tools, not kernel drivers |
 | 2026-12-24 | `cp: cannot stat mseeprom.dtbo` on Pi | build + scp on laptop not done first | Order: build on laptop -> scp -> install on Pi -> reboot |
+| 2026-12-24 | ADS1115 A0 read 0 V with wire "on pin 17" | Jumper one pin off (0 V neighbour); floating inputs read ~0.55 V, a solid 0 V means connected to something at 0 V | Read all channels to locate the wire; drive a suspect GPIO high with `pinctrl` to test; recount pins from pin 15 on the inner row |
 
 ## Roadmap
 | # | Project | New topics | Hardware | Status |
