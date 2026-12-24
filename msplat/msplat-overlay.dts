@@ -1,0 +1,20 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2711";
+
+	fragment@0 {
+		target-path = "/";
+		__overlay__ {
+			msplat {
+				compatible = "manoj,msplat";
+				label = "msplat0";
+				led-gpios = <&gpio 17 0>;	/* GPIO17, active high */
+				button-gpios = <&gpio 27 17>;	/* GPIO27, 17 = ACTIVE_LOW(1) | PULL_UP(16) */
+				debounce-interval = <20>;	/* ms */
+				status = "okay";
+			};
+		};
+	};
+};
