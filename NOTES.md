@@ -39,7 +39,7 @@ Check: `modinfo <name>.ko` – vermagic must match the kernel above.
 | `~/rpi/hello_mod` | Prints on load/unload | module_init/exit, pr_info | Tested on Pi 4 (6.18.68-v8+), 2026-12-23 |
 | `~/rpi/mschar` | `/dev/mschar`, 256-byte buffer; write stores, read returns; ioctl CLEAR / GET_LEN; `test_mschar` user app | alloc_chrdev_region, cdev, class_create, device_create, copy_to/from_user, mutex, unlocked_ioctl, _IO/_IOR | Tested on Pi 4: test_mschar OK, major 236, 2026-12-23 |
 | `~/rpi/msplat` | Platform driver bound via DT overlay (`compatible = "manoj,msplat"`); reads `label`, `manoj,buffer-size`, `led-gpios`; `/dev/msplat0` buffer, writing `1`/`0` switches LED on GPIO17; sysfs `/sys/bus/platform/devices/msplat/led` | platform_driver, of_match_table, MODULE_DEVICE_TABLE, devm_kzalloc, device_property_read_*, dev_err_probe, miscdevice, devm_gpiod_get, gpiod_set_value_cansleep, DEVICE_ATTR_RW, dev_groups, sysfs_emit | Tested on Pi 4 2026-12-23: probe via DT, LED sysfs OK, button irq 59, 713 IRQs -> 19 presses (debounce) |
-| `~/rpi/mseeprom` | AT24C256 I2C EEPROM via DT overlay on i2c1 @0x50 (`compatible = "manoj,ms24c256"`, `size`, `pagesize`); `/dev/mseeprom` read/write/llseek, page-split writes, ACK polling; sysfs `size`, `pagesize`, `last_polls` | i2c_driver, i2c_transfer (2-msg read, repeated START), i2c_smbus_read_byte, fixed_size_llseek, memdup_user, mutex, dev_err_probe | Probe tested without chip: 1-0050 created, "no ACK at 0x50" (-EIO), no bind |
+| `~/rpi/mseeprom` | AT24C256 I2C EEPROM via DT overlay on i2c1 @0x50 (`compatible = "manoj,ms24c256"`, `size`, `pagesize`); `/dev/mseeprom` read/write/llseek, page-split writes, ACK polling; sysfs `size`, `pagesize`, `last_polls` | i2c_driver, i2c_transfer (2-msg read, repeated START), i2c_smbus_read_byte, fixed_size_llseek, memdup_user, mutex, dev_err_probe | Tested on Pi 4 2026-12-24: 0x50 probed, 23-byte write at 60 crossed page 64 intact (2 page writes, last_polls=4, ~9.8 ms) |
 
 Overlay build: `dtc -@ -I dts -O dtb -o msplat.dtbo msplat-overlay.dts`
 Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/boot/firmware/config.txt`, reboot.
@@ -55,6 +55,8 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 - 2026-12-23: Project 1 verified on Pi 4: msplat overlay + driver, LED via /dev and sysfs, button (jumper on pin 13 -> pin 14) with debounced IRQ and blocking read.
 
 - 2026-12-24: I2C enabled (dtparam=i2c_arm=on + i2c-dev in /etc/modules-load.d). i2c-1 = bcm2835 @7e804000, IRQ 43 (GICv2 149 Level); i2c-20/21 = HDMI DDC. mseeprom overlay creates 1-0050; probe correctly fails with no chip.
+
+- 2026-12-24: EEPROM module wired (VCC pin1, SDA pin3, SCL pin5, GND pin25); i2cdetect: 0x50 (array) + 0x58 (ID/serial area); mseeprom page-split write verified with hexdump.
 
 ## Troubleshooting & lessons
 
@@ -89,7 +91,7 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 | # | Project | New topics | Hardware | Status |
 |---|---|---|---|---|
 | 1 | GPIO LED + button | platform driver, gpiod, IRQ, debounce, wait queue | LED, button | LED done (msplat); button next |
-| 2 | AT24C256 EEPROM | I2C client, char dev, llseek, page write, ACK polling, mutex, ioctl, sysfs | ordered | Driver built; waiting for module |
+| 2 | AT24C256 EEPROM | I2C client, char dev, llseek, page write, ACK polling, mutex, ioctl, sysfs | ordered | Done, tested on Pi 4 |
 | 3 | ADS1115 ADC | threaded IRQ (ALERT/RDY), kfifo, blocking read, poll, regmap; compare with ADS7138 on AURIX and mainline ti-ads1015 (IIO) | ADS1115 (ALERT/RDY broken out), 0x48 | – |
 | 4 | SPI: W25Q32 flash or MCP3008 | spi_driver, spi_message, full duplex, DMA-safe buffers | module | – |
 | 5 | UART: NEO-6M GPS | serdev, kernel byte stream, NMEA parsing | GPS module | – |
