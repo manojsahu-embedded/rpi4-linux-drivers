@@ -1,0 +1,35 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2711";
+
+	fragment@0 {
+		target = <&gpio>;
+		__overlay__ {
+			msadc_pins: msadc_pins {
+				brcm,pins = <22>;
+				brcm,function = <0>;	/* input */
+				brcm,pull = <2>;	/* pull-up: ALERT is open-drain */
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&i2c1>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+
+			adc@48 {
+				compatible = "manoj,msads1115";	/* own name: mainline ti-ads1015 won't bind */
+				reg = <0x48>;
+				pinctrl-names = "default";
+				pinctrl-0 = <&msadc_pins>;
+				interrupt-parent = <&gpio>;
+				interrupts = <22 2>;		/* GPIO22, IRQ_TYPE_EDGE_FALLING */
+			};
+		};
+	};
+};
