@@ -19,19 +19,36 @@
 #define MSADC_REG_LO_THRESH	0x02
 #define MSADC_REG_HI_THRESH	0x03
 
-#define MSADC_FIFO_SIZE		256	/* samples: 2 s at 128 SPS */
+#define MSADC_FIFO_SIZE		256
+#define MSADC_NUM_RATES		8
 
-static const unsigned int msadc_rates[8] = { 8, 16, 32, 64, 128, 250, 475, 860 };
+/* per-chip data, selected by the DT compatible string */
+struct msadc_chip {
+	const char *name;
+	unsigned int bits;				/* ADC resolution */
+	unsigned int rates[MSADC_NUM_RATES];		/* SPS for DR code 0..7 */
+};
+
+static const struct msadc_chip ads1115_chip = {
+	.name = "ADS1115", .bits = 16,
+	.rates = { 8, 16, 32, 64, 128, 250, 475, 860 },
+};
+
+static const struct msadc_chip ads1015_chip = {
+	.name = "ADS1015", .bits = 12,
+	.rates = { 128, 250, 490, 920, 1600, 2400, 3300, 3300 },
+};
 
 struct msadc {
 	struct device *dev;
 	struct regmap *regmap;
+	const struct msadc_chip *chip;
 	struct miscdevice misc;
 	struct mutex lock;		/* config + users */
 	struct mutex read_lock;		/* one consumer at a time */
 	unsigned int users;
 	unsigned int channel;		/* 0..3: AINx vs GND */
-	unsigned int dr;		/* index into msadc_rates */
+	unsigned int dr;		/* DR code 0..7 */
 	s16 latest;
 	unsigned long samples;
 	unsigned long overruns;
@@ -48,9 +65,10 @@ static unsigned int msadc_cfg(struct msadc *p, bool run)
 	return ((4 + p->channel) << 12) | (1 << 9) | ((run ? 0 : 1) << 8) | (p->dr << 5);
 }
 
+/* both chips left-justify to the same full scale: 1 LSB of the 16-bit value = 125 uV */
 static int msadc_mv(s16 raw)
 {
-	return raw * 125 / 1000;	/* +-4.096 V range: 1 LSB = 125 uV */
+	return raw * 125 / 1000;
 }
 
 /* ---------- interrupt: one ALERT/RDY pulse per conversion ---------- */
@@ -68,7 +86,7 @@ static irqreturn_t msadc_irq_thread(int irq, void *data)
 	WRITE_ONCE(p->latest, raw);
 	WRITE_ONCE(p->samples, p->samples + 1);
 
-	if (!kfifo_put(&p->fifo, raw))			/* full: reader too slow */
+	if (!kfifo_put(&p->fifo, raw))
 		WRITE_ONCE(p->overruns, p->overruns + 1);
 
 	wake_up_interruptible(&p->wq);
@@ -83,7 +101,7 @@ static int msadc_open(struct inode *inode, struct file *f)
 	int ret = 0;
 
 	mutex_lock(&p->lock);
-	if (p->users == 0) {				/* first reader: start converting */
+	if (p->users == 0) {
 		kfifo_reset(&p->fifo);
 		ret = regmap_write(p->regmap, MSADC_REG_CONFIG, msadc_cfg(p, true));
 	}
@@ -99,13 +117,12 @@ static int msadc_release(struct inode *inode, struct file *f)
 	struct msadc *p = container_of(f->private_data, struct msadc, misc);
 
 	mutex_lock(&p->lock);
-	if (--p->users == 0)				/* last reader: power down */
+	if (--p->users == 0)
 		regmap_write(p->regmap, MSADC_REG_CONFIG, msadc_cfg(p, false));
 	mutex_unlock(&p->lock);
 	return 0;
 }
 
-/* returns whole lines, one per sample, in millivolts */
 static ssize_t msadc_read(struct file *f, char __user *ubuf, size_t count, loff_t *ppos)
 {
 	struct msadc *p = container_of(f->private_data, struct msadc, misc);
@@ -126,7 +143,7 @@ static ssize_t msadc_read(struct file *f, char __user *ubuf, size_t count, loff_
 			return -EAGAIN;
 		ret = wait_event_interruptible(p->wq, !kfifo_is_empty(&p->fifo));
 		if (ret)
-			return ret;				/* -ERESTARTSYS on Ctrl+C */
+			return ret;
 		if (mutex_lock_interruptible(&p->read_lock))
 			return -ERESTARTSYS;
 	}
@@ -163,6 +180,14 @@ static const struct file_operations msadc_fops = {
 
 /* ---------- sysfs: /sys/bus/i2c/devices/1-0048/ ---------- */
 
+static ssize_t chip_show(struct device *dev, struct device_attribute *a, char *buf)
+{
+	struct msadc *p = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%s (%u-bit)\n", p->chip->name, p->chip->bits);
+}
+static DEVICE_ATTR_RO(chip);
+
 static ssize_t channel_show(struct device *dev, struct device_attribute *a, char *buf)
 {
 	struct msadc *p = dev_get_drvdata(dev);
@@ -196,7 +221,7 @@ static ssize_t rate_show(struct device *dev, struct device_attribute *a, char *b
 {
 	struct msadc *p = dev_get_drvdata(dev);
 
-	return sysfs_emit(buf, "%u\n", msadc_rates[p->dr]);
+	return sysfs_emit(buf, "%u\n", p->chip->rates[p->dr]);
 }
 
 static ssize_t rate_store(struct device *dev, struct device_attribute *a,
@@ -209,11 +234,11 @@ static ssize_t rate_store(struct device *dev, struct device_attribute *a,
 	ret = kstrtouint(buf, 0, &rate);
 	if (ret)
 		return ret;
-	for (i = 0; i < ARRAY_SIZE(msadc_rates); i++)
-		if (msadc_rates[i] == rate)
+	for (i = 0; i < MSADC_NUM_RATES; i++)
+		if (p->chip->rates[i] == rate)
 			break;
-	if (i == ARRAY_SIZE(msadc_rates))
-		return -EINVAL;				/* 8 16 32 64 128 250 475 860 */
+	if (i == MSADC_NUM_RATES)
+		return -EINVAL;			/* see available_rates */
 
 	mutex_lock(&p->lock);
 	p->dr = i;
@@ -223,6 +248,19 @@ static ssize_t rate_store(struct device *dev, struct device_attribute *a,
 	return ret ? ret : count;
 }
 static DEVICE_ATTR_RW(rate);
+
+static ssize_t available_rates_show(struct device *dev, struct device_attribute *a, char *buf)
+{
+	struct msadc *p = dev_get_drvdata(dev);
+	int i, len = 0;
+
+	for (i = 0; i < MSADC_NUM_RATES; i++)
+		if (i == 0 || p->chip->rates[i] != p->chip->rates[i - 1])
+			len += sysfs_emit_at(buf, len, "%u ", p->chip->rates[i]);
+	len += sysfs_emit_at(buf, len, "\n");
+	return len;
+}
+static DEVICE_ATTR_RO(available_rates);
 
 static ssize_t latest_mv_show(struct device *dev, struct device_attribute *a, char *buf)
 {
@@ -249,8 +287,10 @@ static ssize_t overruns_show(struct device *dev, struct device_attribute *a, cha
 static DEVICE_ATTR_RO(overruns);
 
 static struct attribute *msadc_attrs[] = {
+	&dev_attr_chip.attr,
 	&dev_attr_channel.attr,
 	&dev_attr_rate.attr,
+	&dev_attr_available_rates.attr,
 	&dev_attr_latest_mv.attr,
 	&dev_attr_samples.attr,
 	&dev_attr_overruns.attr,
@@ -262,7 +302,7 @@ ATTRIBUTE_GROUPS(msadc);
 
 static const struct regmap_config msadc_regmap_cfg = {
 	.reg_bits     = 8,
-	.val_bits     = 16,			/* big-endian on the wire, as the chip wants */
+	.val_bits     = 16,
 	.max_register = MSADC_REG_HI_THRESH,
 };
 
@@ -270,15 +310,24 @@ static int msadc_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct msadc *p;
-	unsigned int cfg;
+	unsigned int cfg, i;
 	int ret;
 
 	p = devm_kzalloc(dev, sizeof(*p), GFP_KERNEL);
 	if (!p)
 		return -ENOMEM;
 	p->dev = dev;
+
+	p->chip = i2c_get_match_data(client);		/* from .data of the matching entry */
+	if (!p->chip)
+		return dev_err_probe(dev, -ENODEV, "unknown chip variant\n");
+
 	p->channel = 0;
-	p->dr = 4;				/* 128 SPS */
+	p->dr = 0;
+	for (i = 0; i < MSADC_NUM_RATES; i++)		/* default: 128 SPS on either chip */
+		if (p->chip->rates[i] == 128)
+			p->dr = i;
+
 	mutex_init(&p->lock);
 	mutex_init(&p->read_lock);
 	init_waitqueue_head(&p->wq);
@@ -307,7 +356,6 @@ static int msadc_probe(struct i2c_client *client)
 	if (client->irq == 0)
 		return dev_err_probe(dev, -EINVAL, "no interrupt in device tree\n");
 
-	/* NULL primary handler: kernel masks the line and wakes our thread */
 	ret = devm_request_threaded_irq(dev, client->irq, NULL, msadc_irq_thread,
 					IRQF_ONESHOT, dev_name(dev), p);
 	if (ret)
@@ -321,8 +369,8 @@ static int msadc_probe(struct i2c_client *client)
 	if (ret)
 		return dev_err_probe(dev, ret, "misc_register failed\n");
 
-	dev_info(dev, "probed: /dev/msadc, irq %d (ALERT/RDY), power-on config 0x%04x\n",
-		 client->irq, cfg);
+	dev_info(dev, "probed %s (%u-bit): /dev/msadc, irq %d, %u SPS\n",
+		 p->chip->name, p->chip->bits, client->irq, p->chip->rates[p->dr]);
 	return 0;
 }
 
@@ -335,13 +383,15 @@ static void msadc_remove(struct i2c_client *client)
 }
 
 static const struct of_device_id msadc_of_match[] = {
-	{ .compatible = "manoj,msads1115" },
+	{ .compatible = "manoj,msads1115", .data = &ads1115_chip },
+	{ .compatible = "manoj,msads1015", .data = &ads1015_chip },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, msadc_of_match);
 
 static const struct i2c_device_id msadc_id[] = {
-	{ "msads1115", 0 },
+	{ "msads1115", (kernel_ulong_t)&ads1115_chip },
+	{ "msads1015", (kernel_ulong_t)&ads1015_chip },
 	{ }
 };
 MODULE_DEVICE_TABLE(i2c, msadc_id);
@@ -360,4 +410,4 @@ module_i2c_driver(msadc_driver);
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("Manoj Sahu");
-MODULE_DESCRIPTION("ADS1115 ADC: ALERT/RDY threaded IRQ, regmap, kfifo, blocking read and poll");
+MODULE_DESCRIPTION("ADS1115/ADS1015 ADC: ALERT/RDY threaded IRQ, regmap, kfifo, blocking read and poll");

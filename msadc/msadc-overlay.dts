@@ -23,7 +23,7 @@
 			status = "okay";
 
 			adc@48 {
-				compatible = "manoj,msads1115";	/* own name: mainline ti-ads1015 won't bind */
+				compatible = "manoj,msads1015";	/* own name: mainline ti-ads1015 won't bind */
 				reg = <0x48>;
 				pinctrl-names = "default";
 				pinctrl-0 = <&msadc_pins>;
