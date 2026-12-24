@@ -1,0 +1,9 @@
+*.o
+*.ko
+*.mod*
+.*.cmd
+Module.symvers
+modules.order
+*.dtbo
+test_mseeprom
+*.bak
