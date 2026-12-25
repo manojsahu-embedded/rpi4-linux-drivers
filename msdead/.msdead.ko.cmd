@@ -1,0 +1,1 @@
+savedcmd_msdead.ko := aarch64-linux-gnu-ld -r -EL  -maarch64elf -z noexecstack --no-warn-rwx-segments --build-id=sha1  -T /home/manoj/rpi/linux/scripts/module.lds -o msdead.ko msdead.o msdead.mod.o .module-common.o

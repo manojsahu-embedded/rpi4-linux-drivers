@@ -128,3 +128,9 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 - Time: atomic ~216 ms < mutex ~410 ms < spinlock ~656 ms (qspinlock FIFO-fair → cache line moves every handoff; mutex allows lock stealing).
 - Bug found: kthread_stop() before the thread ran → threadfn never executed (lost exactly 1M). Fix: completion per thread, wait, then kthread_stop.
 - Rule: choose lock by context (sleep → mutex, ISR → spin_lock_irqsave, single counter → atomic_t), not by benchmark.
+
+### Lesson 4 – ISR + thread sharing data (msdead)
+- Worker pinned to CPU0 (GPIO IRQ CPU). none: 98.7% torn · spin_lock: 95.6% of IRQs would deadlock · irqsave: correct, ISR lat 3/8 µs (5 µs hold), 51/103 µs (100 µs hold).
+- Real deadlock (mode 3): -110 firmware/SDIO timeouts after ~3 s, RCU stall at 21 s, no CPU0 backtrace (GICv2, no pseudo-NMI), panic_on_rcu_stall + panic=10 → auto reboot.
+- Black box: dtoverlay=ramoops-pi4,total-size=0x20000,record-size=0x10000,console-size=0x8000 → logs in /var/lib/systemd/pstore/ (systemd-pstore). Default record → -28.
+- Own bug: detector recorded owner after taking the lock → race → real hang. Rule: ISR takes lock → process context must use spin_lock_irqsave.
