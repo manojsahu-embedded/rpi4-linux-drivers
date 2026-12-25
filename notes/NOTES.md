@@ -122,3 +122,9 @@ Install on Pi: copy to `/boot/firmware/overlays/`, add `dtoverlay=msplat` to `/b
 - ftrace events: ISR 2–5 µs (flags d.h); work 20 ms after LAST edge; wake-up via IPI to CPU2 (~21 µs).
 - function_graph: ISR = mod_delayed_work only; printk in ISR → 118 µs (!). Lone edge 6 µs vs bounce 15 µs (timer cancel).
 - trace-cmd record/report = same ftrace, saved to trace.dat (KernelShark).
+
+### Lesson 3 – race conditions (msrace)
+- 4 kthreads × 1M increments. none: ~73% lost, varies per run; mutex/spinlock/atomic: exact 4M.
+- Time: atomic ~216 ms < mutex ~410 ms < spinlock ~656 ms (qspinlock FIFO-fair → cache line moves every handoff; mutex allows lock stealing).
+- Bug found: kthread_stop() before the thread ran → threadfn never executed (lost exactly 1M). Fix: completion per thread, wait, then kthread_stop.
+- Rule: choose lock by context (sleep → mutex, ISR → spin_lock_irqsave, single counter → atomic_t), not by benchmark.
