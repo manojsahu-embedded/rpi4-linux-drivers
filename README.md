@@ -68,6 +68,7 @@ Small out-of-tree modules, each reproducing one real-world problem and the tool 
 | `msbank` | Mutex exercise | lost updates without a lock, correct balance with `DEFINE_MUTEX` |
 | `msctx` + `spin` | IRQ entry/exit | `get_irq_regs()` shows the interrupted task, PC and exception level; user PCs decoded with addr2line |
 | `msoops` | Crash analysis | NULL write → oops → pstore record → decoded with nm / objdump |
+| `msbhlock` | Task vs timer softirq | `spin_lock` would deadlock 227/250 timer runs on the same CPU; `spin_lock_bh` fixes it, timer runs inside `spin_unlock_bh()` (197 loops = 197 timer runs) |
 | `msabba` | ABBA deadlock | two mutexes in opposite order; found with `ps` D state, `/proc/PID/stack`, sysrq w and the hung-task detector ("blocked on a mutex likely owned by") |
 | `msmem` | Memory bugs | silent without tools; with `slub_debug=FZPU`: redzone, poison and double-free reports; leak call site from `alloc_traces` (`6000 msmem_leak+0x4c`) |
 
