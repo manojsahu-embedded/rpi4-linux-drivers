@@ -1,0 +1,16 @@
+# kernel module build output
+*.ko
+*.o
+*.mod
+*.mod.c
+*.cmd
+modules.order
+Module.symvers
+.tmp_versions/
+# overlays and user-space binaries
+*.dtbo
+spin/spin
+# editor and backup files
+*.bak
+*~
+*.swp
