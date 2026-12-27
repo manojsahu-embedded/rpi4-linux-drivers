@@ -56,6 +56,23 @@ sudo insmod mseeprom.ko
 
 - [`notes/NOTES.md`](notes/NOTES.md): build log, roadmap, **troubleshooting and lessons learned**
 
+## Interrupts, locking and debugging labs
+
+Small out-of-tree modules, each reproducing one real-world problem and the tool that finds it.
+
+| Module | Topic | What it shows |
+|---|---|---|
+| `msirq` (+ overlay) | Bottom halves with a real GPIO IRQ | ISR ~1 µs; tasklet / BH workqueue ~5 µs; threaded IRQ / workqueue ~8 µs; timer_list waits for the 4 ms tick |
+| `msrace` | Race conditions | `counter++` on 4 CPUs loses ~73 % of updates; fixed with mutex, spinlock, `atomic_t` |
+| `msdead` | ISR vs thread on one spinlock | `spin_lock` would deadlock on the same CPU; `spin_lock_irqsave` fixes it; deliberate hang captured with RCU stall + pstore |
+| `msbank` | Mutex exercise | lost updates without a lock, correct balance with `DEFINE_MUTEX` |
+| `msctx` + `spin` | IRQ entry/exit | `get_irq_regs()` shows the interrupted task, PC and exception level; user PCs decoded with addr2line |
+| `msoops` | Crash analysis | NULL write → oops → pstore record → decoded with nm / objdump |
+| `msabba` | ABBA deadlock | two mutexes in opposite order; found with `ps` D state, `/proc/PID/stack`, sysrq w and the hung-task detector ("blocked on a mutex likely owned by") |
+| `msmem` | Memory bugs | silent without tools; with `slub_debug=FZPU`: redzone, poison and double-free reports; leak call site from `alloc_traces` (`6000 msmem_leak+0x4c`) |
+
+Debugging tools used: `/proc/interrupts`, ftrace / trace-cmd, function_graph, `/proc/PID/stack`, sysrq w, hung-task detector, RCU stall detector, pstore/ramoops, objdump / nm / addr2line, `slub_debug`, slabinfo / slabtop, `alloc_traces`.
+
 ## Roadmap
 
 ADS1115 ADC with ALERT/RDY interrupt (threaded IRQ, kfifo, `poll`) · SPI device · serdev UART (GPS) · `mmap` / DMA buffers · port to IIO / nvmem · an upstream patch
