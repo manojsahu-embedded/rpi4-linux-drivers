@@ -84,3 +84,5 @@ GPL-2.0. See [LICENSE](LICENSE).
 
 ---
 **Manoj Sahu**: embedded firmware and BSP engineer (AURIX RTOS, embedded Linux)
+
+| rt/prio_inv.c | User-space RT demo: priority inversion vs PTHREAD_PRIO_INHERIT (3 SCHED_FIFO threads on one CPU). On my Pi 4, H waited 540.6 ms with a normal mutex and 40.4 ms with priority inheritance. Run: `sudo ./prio_inv none` / `sudo ./prio_inv pi` |
