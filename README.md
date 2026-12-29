@@ -10,6 +10,7 @@ Every driver is an out-of-tree module, built on an Ubuntu host and tested on rea
 | [`msplat`](msplat) | platform driver bound through a **device-tree overlay**; gpiod LED; button **IRQ with delayed-work debounce**; **wait-queue blocking read**, `O_NONBLOCK`; sysfs | tested on Pi 4 |
 | [`mseeprom`](mseeprom) | **I²C client driver** for AT24C256: 2-message read (repeated START), **page-split writes**, **ACK polling**, `llseek`, ioctl (info / erase), sysfs + user-space test | tested on Pi 4 |
 | [`msadc`](msadc) | **ADS1015/ADS1115 ADC**: ALERT/RDY → GPIO22 **threaded IRQ**, **regmap**, **kfifo**, blocking `read()` + **`poll()`**, power-down when closed, **per-chip match data** (`i2c_get_match_data`), sysfs channel/rate | tested on Pi 4 |
+| [`notes/bringup-2026-12-29.md`](notes/bringup-2026-12-29.md) | **Shared-bus bring-up**: msadc (0x48) + mseeprom (0x50) on one I²C bus, page-split test across 64/128, 1600 SPS with 0 overruns, both **autoload at boot** (depmod), decode checked with a **logic analyser** | tested on Pi 4 |
 
 ## Measured results
 
@@ -40,7 +41,8 @@ dtc -@ -I dts -O dtb -o mseeprom.dtbo mseeprom-overlay.dts
 # on the Pi
 sudo cp mseeprom.dtbo /boot/firmware/overlays/
 echo "dtoverlay=mseeprom" | sudo tee -a /boot/firmware/config.txt   # then reboot
-sudo insmod mseeprom.ko
+sudo install -D -m 644 mseeprom.ko /lib/modules/$(uname -r)/extra/mseeprom.ko && sudo depmod -a   # optional: autoload at every boot
+sudo modprobe mseeprom      # load now (or: sudo insmod mseeprom.ko)
 ```
 
 ## Wiring
